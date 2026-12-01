@@ -20,12 +20,13 @@ node "Браузер користувача / адміністратора" as B
   component "<video>" as Video
 }
 
-node "Vite dev server :5173\n(npm run dev; у продакшні — статичний dist/)" as Vite {
-  component "proxy /api, /media → :8000" as Proxy
-}
-
 node "Docker Compose" as Compose {
-  node "контейнер backend\npython:3.12-slim + ffmpeg :8000" as Backend {
+  node "контейнер frontend\nnginx:1.27 :8080 → 80\n(у розробці — Vite dev server :5173)" as Vite {
+    component "статичний dist/\nfallback на index.html" as SpaFiles
+    component "proxy /api, /media → backend:8000\n(без буферизації, HLS Content-Type)" as Proxy
+  }
+
+  node "контейнер backend\npython:3.12-slim + ffmpeg :8000\nentrypoint: alembic → seed → demo_media → uvicorn" as Backend {
     component "FastAPI (uvicorn)" as Api {
       component "api/routes\n17 роутерів REST" as Routes
       component "api/deps\nDI, JWT (access + refresh)" as Deps
@@ -46,15 +47,16 @@ node "Docker Compose" as Compose {
   }
 
   folder "volume pgdata" as Pgdata
+
+  folder "volume media → /media\n(у розробці ./media)" as Media {
+    folder "uploads/{asset_id}/source.*" as Uploads
+    folder "hls/{asset_id}/master.m3u8,\n360p|720p|1080p/index.m3u8, seg_*.ts" as HlsDir
+    folder "posters/*.jpg|png|webp" as Posters
+    folder "ads/preroll/master.m3u8" as Ads
+  }
 }
 
-folder "./media (bind mount → /media)" as Media {
-  folder "uploads/{asset_id}/source.*" as Uploads
-  folder "hls/{asset_id}/master.m3u8,\n360p|720p|1080p/index.m3u8, seg_*.ts" as HlsDir
-  folder "posters/*.jpg|png|webp" as Posters
-  folder "ads/preroll/master.m3u8" as Ads
-}
-
+SPA --> SpaFiles : HTTP :8080\nindex.html, /assets/*
 Pages --> Query
 Query --> Proxy : HTTP, JSON REST\nAuthorization: Bearer JWT
 Hls --> Proxy : HTTP: GET master.m3u8 (JWT),\nmedia playlists, .ts сегменти

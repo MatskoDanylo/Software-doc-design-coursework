@@ -905,3 +905,33 @@ Premium — до 1080p без реклами. План визначає `Subscri
 - **Тексти.** Інтерфейс повністю український: «Вибране», «Преміум», «Безкоштовний», «Сезон», «Епізод»,
   «Електронна пошта». Коди помилок бекенду перекладає `api/errors.ts`; невідомий код ніколи не показує англійський
   текст сервера, а лише загальне українське повідомлення за HTTP-статусом.
+
+## 9. Розгортання (Docker Compose)
+
+![Компоненти і розгортання](uml/components.png)
+
+Джерело: [`uml/components.puml`](uml/components.puml), опис — у [uml/README.md](uml/README.md).
+
+| Сервіс | Образ | Що робить |
+|---|---|---|
+| `db` | `postgres:16`, том `pgdata` | healthcheck `pg_isready`; від нього залежить старт бекенду |
+| `backend` | `backend/Dockerfile`: `python:3.12-slim` + ffmpeg + DejaVu, користувач без root, том `media` → `/media` | `docker-entrypoint.sh`: `alembic upgrade head` → сід → (за `SEED_DEMO=true`) демо-дані й демо-відео → `uvicorn`; healthcheck `GET /api/health` |
+| `frontend` | `frontend/Dockerfile`: збірка на `node:24.11.1-slim`, роздача на `nginx:1.27-alpine` | SPA з fallback на `index.html`; проксі `/api`, `/media`, `/docs` на `backend:8000`; стартує, коли бекенд healthy |
+
+Рішення:
+- **Одна адреса для браузера.** SPA збирається з порожнім `VITE_API_URL` і ходить на `/api` свого ж origin, тому
+  CORS для продакшн-схеми не потрібен. Для `/api` і `/media` вимкнено буферизацію (`proxy_buffering off`,
+  `proxy_request_buffering off`), тож великі відповіді й завантаження відео йдуть потоком. Для HLS nginx ставить
+  `application/vnd.apple.mpegurl` і `no-cache` на `.m3u8` та `video/mp2t` з кешем на добу на `.ts`.
+- **Ідемпотентний старт.** `python -m app.tools.demo_status` повертає 0, якщо в каталозі вже є тайтли. Тоді
+  entrypoint лише оновлює плани й адміністратора (`python -m app.seed`), а демо-користувачі не перестворюються.
+  `demo_media` пропускає відео, які вже `ready`, тому повторний старт займає секунди.
+- **Порядок «демо-відео → uvicorn».** При старті застосунок переводить відео у статусі `processing` у `failed`
+  (розділ 5). Якби uvicorn стартував паралельно з `demo_media`, він зіпсував би відео, яке саме кодується. Помилка
+  генерації відео не зупиняє контейнер: сайт працює і без нього.
+- **Секрети.** Усі значення беруться з кореневого `.env` (шаблон `.env.example`). Для `SECRET_KEY` і
+  `ADMIN_PASSWORD` у `docker-compose.yml` немає значень за замовчуванням: без `.env` compose зупиняється з
+  підказкою. `PAYMENTS_MOCK_ENABLED` за відсутності змінної — `false`.
+- **Кінці рядків.** `.gitattributes` фіксує LF для `*.sh`, а Dockerfile додатково прибирає `\r`, тому клон на
+  Windows з `core.autocrlf=true` не ламає entrypoint.
+- **Один процес uvicorn.** Mock-провайдер оплати тримає invoice у пам'яті процесу (розділ 3.5), тому воркер один.

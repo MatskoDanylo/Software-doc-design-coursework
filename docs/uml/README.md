@@ -241,9 +241,11 @@ summarize → build`. Кожен звіт реалізує абстрактні 
 
 ![Компоненти](components.png)
 
-Браузер із React SPA (React Router, TanStack Query, hls.js, Recharts) звертається до Vite dev server, який
-проксіює `/api` і `/media` на FastAPI. У Docker Compose працюють контейнер `backend` (uvicorn і ffmpeg, бо
-транскодування запускається як `subprocess` з фонової задачі) і контейнер `db` з PostgreSQL 16 на томі
-`pgdata`. Тека `./media` змонтована в бекенд: туди пишуться завантаження, HLS-рендиції та постери, а
-`StaticFiles` їх роздає. Підписи на зв'язках — протоколи: JSON REST з Bearer JWT, HLS поверх HTTP, SQL
+Браузер із React SPA (React Router, TanStack Query, hls.js, Recharts) звертається до контейнера `frontend`
+(nginx на порту 8080). Він роздає зібраний `dist/` з fallback на `index.html` і проксіює `/api` і `/media` на
+FastAPI без буферизації, виставляючи HLS-заголовки (у розробці ту саму роль виконує Vite dev server :5173).
+Контейнер `backend` містить uvicorn і ffmpeg, бо транскодування запускається як `subprocess` з фонової задачі.
+Його entrypoint застосовує міграції, сідить дані (і демо-дані при першому старті) і лише потім запускає uvicorn.
+Контейнер `db` — PostgreSQL 16 на томі `pgdata`. Том `media` змонтовано в бекенд як `/media` (у локальній
+розробці — тека `./media`): туди пишуться завантаження, HLS-рендиції та постери, а `StaticFiles` їх роздає. Підписи на зв'язках — протоколи: JSON REST з Bearer JWT, HLS поверх HTTP, SQL
 по TCP 5432, файловий ввід-вивід.

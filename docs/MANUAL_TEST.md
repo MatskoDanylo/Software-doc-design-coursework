@@ -9,7 +9,18 @@
 
 Команди з кореня репозиторію (Git Bash або PowerShell, кожен рядок окремо).
 
+Варіант А — увесь стек у Docker (сайт на <http://localhost:8080>, демо-дані й відео створює entrypoint бекенду):
+
 ```bash
+cp .env.example .env
+docker compose down -v
+docker compose up --build -d
+```
+
+Варіант Б — локальна розробка (бекенд і фронтенд поза Docker, сайт на <http://localhost:5173>):
+
+```bash
+cp .env.example .env
 docker compose down -v
 docker compose up -d db
 cd backend
@@ -26,11 +37,12 @@ cd frontend
 npm run dev
 ```
 
-- [ ] `docker compose down -v` прибрав том `pgdata`, тобто база справді порожня.
-- [ ] `alembic upgrade head` пройшов без помилок.
+- [ ] `docker compose down -v` прибрав томи `pgdata` і `media`, тобто база справді порожня.
+- [ ] `alembic upgrade head` пройшов без помилок (варіант А — рядки `Running upgrade` у `docker compose logs backend`).
 - [ ] Сід вивів підсумок: 40 демо-користувачів, історію, Вибране, платежі.
-- [ ] `demo_media` згенерував відео для фільмів і епізодів та рекламний ролик (`media/ads/preroll`).
-- [ ] <http://localhost:8000/docs> відкривається, <http://localhost:5173> показує головну сторінку.
+- [ ] `demo_media` згенерував відео для фільмів і епізодів та рекламний ролик (`ads/preroll`).
+- [ ] <http://localhost:8000/docs> відкривається, головна сторінка показується (варіант А — <http://localhost:8080>,
+      варіант Б — <http://localhost:5173>).
 - [ ] У `.env` стоїть `PAYMENTS_MOCK_ENABLED=true` (інакше сторінка оплати не дасть обрати результат).
 
 Облікові записи:
