@@ -53,6 +53,8 @@ interface Account {
   subscription: { plan_code: 'free' | 'premium' }
 }
 
+type AdminUser = Omit<Account, 'subscription'>
+
 // ---------------------------------------------------------------- configuration
 
 function readDotEnv(path: string): Record<string, string> {
@@ -123,19 +125,23 @@ async function findMovieWithVideo(token: string): Promise<TitleCard> {
 
 async function findPremiumUser(adminToken: string): Promise<Credentials> {
   if (process.env.PREMIUM_EMAIL) return { email: process.env.PREMIUM_EMAIL, password: DEMO_PASSWORD }
-  const users = await api<Account[]>('/api/admin/users?limit=100', { token: adminToken })
-  const premium = users.find((user) => user.email.startsWith('demo.') && user.subscription.plan_code === 'premium')
-  if (premium) return { email: premium.email, password: DEMO_PASSWORD }
+  // The admin user list has no subscription field, so the plan is checked through the user's own /users/me.
+  const candidate = { email: 'demo.user01@example.com', password: DEMO_PASSWORD }
+  const users = await api<AdminUser[]>('/api/admin/users?limit=100', { token: adminToken })
+  const account = users.find((user) => user.email === candidate.email)
+  if (!account) throw new Error('Демо-користувачів немає. Запустіть: python -m app.seed --demo-activity (з backend/).')
 
-  const fallback = users.find((user) => user.email === 'demo.user01@example.com')
-  if (!fallback) throw new Error('Демо-користувачів немає. Запустіть: python -m app.seed --demo-activity (з backend/).')
-  console.warn(`! Жоден демо-користувач не має Преміуму — видаю його ${fallback.email} на 30 днів`)
-  await api(`/api/admin/users/${fallback.id}/subscription`, {
+  const tokens = await login(candidate, 'Перевірте пароль демо-користувача або задайте PREMIUM_EMAIL.')
+  const me = await api<Account>('/api/users/me', { token: tokens.access_token })
+  if (me.subscription.plan_code === 'premium') return candidate
+
+  console.warn(`! ${candidate.email} не має Преміуму — видаю його на 30 днів`)
+  await api(`/api/admin/users/${account.id}/subscription`, {
     method: 'POST',
     token: adminToken,
     body: { action: 'grant', days: 30 },
   })
-  return { email: fallback.email, password: DEMO_PASSWORD }
+  return candidate
 }
 
 async function ensureFavorites(token: string): Promise<void> {
